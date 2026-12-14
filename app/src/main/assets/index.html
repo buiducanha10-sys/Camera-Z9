@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#08090c">
+  <title>AuraFrame AI</title>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; background: #08090c; color: #f8fafc; font: 16px system-ui, sans-serif }
+    #camera { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover }
+    header, footer { position: fixed; left: 0; right: 0; z-index: 1; padding: 18px; text-align: center;
+      background: linear-gradient(#08090cbb, transparent) }
+    header { top: 0 } footer { bottom: 0; background: linear-gradient(transparent, #08090cee) }
+    h1 { margin: 0; font-size: 17px } p { font-size: 13px; color: #cbd5e1 }
+    button { border: 0; border-radius: 999px; padding: 13px 20px; margin: 5px;
+      background: #f59e0b; color: #08090c; font-weight: 700; font-size: 14px }
+    #shutter { width: 70px; height: 70px; padding: 0; border: 5px solid white;
+      background: #f59e0b; vertical-align: middle }
+    #preview { position: fixed; inset: 0; z-index: 2; background: #08090c; display: none;
+      align-items: center; justify-content: center; flex-direction: column; gap: 16px; padding: 20px }
+    #photo { max-width: 100%; max-height: 72vh; object-fit: contain; border-radius: 16px }
+    #message { position: fixed; top: 45%; left: 10%; right: 10%; z-index: 1; text-align: center;
+      color: #cbd5e1; text-shadow: 0 1px 5px #000 }
+  </style>
+</head>
+<body>
+  <video id="camera" autoplay muted playsinline></video>
+  <div id="message">Đang khởi động camera…</div>
+  <header><h1>AuraFrame AI · Camera</h1><p id="status">Đang yêu cầu quyền truy cập camera</p></header>
+  <footer>
+    <button id="switch">Đổi camera</button>
+    <button id="shutter" aria-label="Chụp ảnh"></button>
+    <button id="gallery">Ảnh vừa chụp</button>
+  </footer>
+  <section id="preview">
+    <img id="photo" alt="Ảnh vừa chụp">
+    <div><button id="save">Lưu ảnh</button><button id="close">Chụp tiếp</button></div>
+  </section>
+  <canvas id="canvas" hidden></canvas>
+  <script>
+    const video = document.querySelector('#camera');
+    const status = document.querySelector('#status');
+    const message = document.querySelector('#message');
+    const preview = document.querySelector('#preview');
+    let facing = 'environment';
+    let latest = '';
+
+    async function startCamera() {
+      try {
+        if (video.srcObject) video.srcObject.getTracks().forEach(track => track.stop());
+        video.srcObject = await navigator.mediaDevices.getUserMedia({
+          audio: false, video: { facingMode: { ideal: facing } }
+        });
+        await video.play();
+        status.textContent = facing === 'environment' ? 'Camera sau' : 'Camera trước';
+        message.hidden = true;
+      } catch (error) {
+        status.textContent = 'Không mở được camera';
+        message.textContent = 'Hãy cấp quyền camera trong cài đặt ứng dụng rồi thử lại.';
+        message.hidden = false;
+      }
+    }
+
+    document.querySelector('#switch').onclick = () => {
+      facing = facing === 'environment' ? 'user' : 'environment';
+      startCamera();
+    };
+    document.querySelector('#shutter').onclick = () => {
+      if (!video.videoWidth) return;
+      const canvas = document.querySelector('#canvas');
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const context = canvas.getContext('2d');
+      if (facing === 'user') {
+        context.translate(canvas.width, 0);
+        context.scale(-1, 1);
+      }
+      context.drawImage(video, 0, 0);
+      latest = canvas.toDataURL('image/jpeg', 0.94);
+      document.querySelector('#photo').src = latest;
+      preview.style.display = 'flex';
+    };
+    document.querySelector('#gallery').onclick = () => {
+      if (!latest) return;
+      document.querySelector('#photo').src = latest;
+      preview.style.display = 'flex';
+    };
+    document.querySelector('#save').onclick = () => {
+      if (window.AndroidPhotos) window.AndroidPhotos.saveJpeg(latest);
+      else {
+        const link = document.createElement('a');
+        link.href = latest;
+        link.download = 'AuraFrame.jpg';
+        link.click();
+      }
+    };
+    document.querySelector('#close').onclick = () => { preview.style.display = 'none'; };
+    startCamera();
+  </script>
+</body>
+</html>
