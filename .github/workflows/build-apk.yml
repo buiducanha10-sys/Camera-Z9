@@ -1,31 +1,63 @@
-name: Build APK
+name: HTML to New APK Builder
 
-on: [push, workflow_dispatch]
-
-permissions:
-  contents: read
+on:
+  workflow_dispatch:
+    inputs:
+      app_name:
+        description: 'Tên ứng dụng mới'
+        required: true
+        default: 'My HTML App'
+      package_id:
+        description: 'Package ID (ví dụ: com.ducanh.app1)'
+        required: true
+        default: 'com.ducanh.myapp'
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Lấy mã nguồn mới nhất
+        uses: actions/checkout@v4
+
+      - name: Cài đặt Node.js & Java
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
       - uses: actions/setup-java@v4
         with:
-          distribution: temurin
-          java-version: "17"
+          distribution: 'temurin'
+          java-version: '17'
+
       - uses: android-actions/setup-android@v3
+
+      - name: Đóng gói thành APK mới
+        run: |
+          npm install -g cordova
+          
+          # Tạo tên file APK an toàn (bỏ dấu cách/ký tự đặc biệt)
+          SAFE_NAME=$(echo "${{ inputs.app_name }}" | tr -cd '[:alnum:]_-')
+          [ -z "$SAFE_NAME" ] && SAFE_NAME="MyApp"
+
+          # Tạo project Cordova hoàn toàn mới với Tên và Package ID bạn nhập
+          cordova create cordova_app "${{ inputs.package_id }}" "${{ inputs.app_name }}"
+          rm -rf cordova_app/www/*
+          cp -r index.html cordova_app/www/index.html
+
+          cd cordova_app
+          # Cấp sẵn quyền Camera & Internet cho mọi app build ra
+          sed -i 's/<\/widget>/    <platform name="android"><config-file parent="\/manifest" target="AndroidManifest.xml" xmlns:android="http:\/\/schemas.android.com\/apk\/res\/android"><uses-permission android:name="android.permission.CAMERA" \/><uses-permission android:name="android.permission.INTERNET" \/><\/config-file><\/platform><\/widget>/g' config.xml
+          
+          cordova platform add android
+          cordova build android
+
+          # Đổi tên file APK cho đúng tên app
+          mv platforms/android/app/build/outputs/apk/debug/app-debug.apk "../${SAFE_NAME}.apk"
+          echo "APK_FILE=${SAFE_NAME}.apk" >> $GITHUB_ENV
+          echo "ARTIFACT_NAME=${SAFE_NAME}-APK" >> $GITHUB_ENV
+
+      - name: Xuất file APK
+        uses: actions/upload-artifact@v4
         with:
-          packages: platform-tools
-      - name: Install Android SDK packages
-        run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.10.2"
-      - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Camera-Z9-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+          name: ${{ env.ARTIFACT_NAME }}
+          path: ${{ env.APK_FILE }}
